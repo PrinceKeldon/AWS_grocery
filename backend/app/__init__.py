@@ -5,7 +5,7 @@ import zipfile
 from logging.handlers import RotatingFileHandler
 import os
 import socket
-from flask import Flask, send_from_directory, render_template, request
+from flask import Flask, jsonify, send_from_directory, render_template, request
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from flask_jwt_extended import JWTManager
@@ -162,6 +162,11 @@ def fetch_frontend():
         raise
 
 
+def has_frontend_build():
+    """Return True when the compiled frontend bundle is available locally."""
+    return os.path.exists(os.path.join(FRONTEND_BUILD_PATH, "index.html"))
+
+
 def get_github_release_timestamp():
     """
     Fetches the timestamp of the latest frontend release from GitHub.
@@ -192,7 +197,11 @@ def create_app():
     """
     Creates and configures the Flask app.
     """
-    fetch_frontend()
+    local_dev_without_build = DEPLOYMENT_ENV == "local" and not has_frontend_build()
+    if local_dev_without_build:
+        print("Frontend build not found. Skipping remote fetch in local development.")
+    else:
+        fetch_frontend()
 
     app = Flask(__name__,
                 static_folder="../../frontend/build/static",
@@ -232,6 +241,11 @@ def create_app():
     @app.route("/", defaults={"path": ""})
     @app.route("/<path:path>")
     def serve_react_app(path):
+        if not has_frontend_build():
+            return jsonify({
+                "message": "Frontend build is not available.",
+                "next_step": "Run the React app separately with `npm start` in the frontend directory, or create a production build with `npm run build`."
+            }), 503
         if path != "" and os.path.exists(os.path.join(app.static_folder, path)):
             return send_from_directory(app.static_folder, path)
         else:
